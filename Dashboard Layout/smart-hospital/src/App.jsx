@@ -3,6 +3,7 @@ import { useRef, useState, useEffect } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { Cpu, Radio, Mic, Database, Volume2, VolumeX, Thermometer , Bell, Lightbulb, Activity, Timer, Video } from "lucide-react";
+import HospitalApiPanel from "./components/HospitalApiPanel";
 
 gsap.registerPlugin(useGSAP);
 
@@ -305,6 +306,7 @@ export default function App() {
               </div>
             ))}
           </div>
+          <HospitalApiPanel />
         </section>
       </div>
 

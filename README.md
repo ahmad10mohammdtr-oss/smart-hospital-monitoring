@@ -20,3 +20,7 @@ Smart hospital patient monitoring system combining **YOLOv8-Pose** fall detectio
 
 - There is no standalone backend server in this architecture.
 - Check serial port settings, pin wiring, and sensor calibration before running hardware tests.
+
+
+#/run for dashbord :(cd "Dashboard Layout\smart-hospital"; npm run dev)
+run for ()
