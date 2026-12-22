@@ -13,7 +13,8 @@ DB_PATH = BASE_DIR / "patient_monitor.db"
 SNAPSHOT_DIR = BASE_DIR / "Fall_Snapshots"
 ROI_FILE = BASE_DIR / "roi_config.json"
 MODEL_PATH = "yolov8n-pose.pt"
-
+BED_ID = "204-2"
+VOSK_MODEL_PATH = BASE_DIR / "vosk-model-ar-0.22-linto-1.1.0"
 # ---------------------------------------------------------------
 # العتاد
 # ---------------------------------------------------------------

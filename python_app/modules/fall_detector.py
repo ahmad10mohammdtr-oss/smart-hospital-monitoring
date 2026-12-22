@@ -112,7 +112,7 @@ class _TrackState:
     last_drop_time: float = -math.inf
     suspected_since: float = 0.0
     upright_since: Optional[float] = None
-
+    box: Optional[tuple] = None
 
 class FallDetector:
     def __init__(self):
@@ -122,30 +122,34 @@ class FallDetector:
     def _compute_drop(self, ts, now, cy, box_h):
         ts.history.append((now, cy, box_h))
         while ts.history and now - ts.history[0][0] > config.REF_HEIGHT_WINDOW_SEC:
-            ts.history.popleft()
-        # أكبر ارتفاع مستطيل حديثاً ~ طول الجسم وهو واقف (مرجع التطبيع)
+         ts.history.popleft()
         ref_h = max(item[2] for item in ts.history)
-        # أعلى موضع (أصغر y) للمركز خلال النافذة القصيرة
-        highest_cy = min(item[1] for item in ts.history
-                         if now - item[0] <= config.DROP_WINDOW_SEC)
-        # y يزداد نحو الأسفل في الصورة، لذلك الهبوط = cy_الآن - أصغر cy
+        recent = [i for i in ts.history if now - i[0] <= config.DROP_WINDOW_SEC]
+        highest_cy = min(i[1] for i in recent + list(ts.history)[-2:])
         return (cy - highest_cy) / ref_h if ref_h > 0 else 0.0
-
+    
+    def _inherit(self, box, now, present_ids):
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        best, best_d = None, float("inf")
+        for tid, t in self._tracks.items():
+            if tid in present_ids or t.box is None or now - t.last_seen > config.TRACK_FORGET_SEC:
+                continue
+            x1, y1, x2, y2 = t.box
+            d = math.hypot(cx - (x1 + x2) / 2, cy - (y1 + y2) / 2)
+            if d < max(x2 - x1, y2 - y1) and d < best_d:
+                best, best_d = tid, d
+        return None if best is None else self._tracks.pop(best)
     # ------------------------------------------------------------------
-    def update(self, track_id, box, kp_xy, kp_conf, now):
-        """
-        box = (x1,y1,x2,y2) بالبكسل، kp_xy = 17x2، kp_conf = 17 أو None، now = ثوانٍ.
-        تعيد FallResult.
-        """
+    def update(self, track_id, box, kp_xy, kp_conf, now, present_ids=()):
         x1, y1, x2, y2 = box
         width, height = max(x2 - x1, 1e-6), max(y2 - y1, 1e-6)
         cy = (y1 + y2) / 2.0
 
         ts = self._tracks.get(track_id)
         if ts is None:
-            ts = _TrackState(last_seen=now)
+            ts = self._inherit(box, now, present_ids) or _TrackState(last_seen=now)
             self._tracks[track_id] = ts
-        ts.last_seen = now
+        ts.last_seen, ts.box = now, box
 
         # --- 1) هل الجسم أفقي؟ ---
         angle = torso_angle_deg(kp_xy, kp_conf)

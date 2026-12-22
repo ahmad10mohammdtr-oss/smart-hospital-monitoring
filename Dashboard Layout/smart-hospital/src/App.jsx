@@ -164,7 +164,7 @@ export default function App() {
     [Cpu, "AI Engine", "YOLOv8-Pose (Active)"],
     [Radio, "Edge Node", "Arduino Uno | COM8 @ 115200 Baud"],
     [Mic, "Audio", "Voice SOS Multithreading Ready"],
-    [Database, "Storage", "SQLite Synced"],
+    [Database, "Storage", "Simulated"],
   ];
   const leds = [
     [Lightbulb, "LED · Pin 8", "Fall alert", fall],
@@ -183,7 +183,7 @@ export default function App() {
             <Bell className="text-red-400" size={22} />
             <div>
               <p className="font-bold text-red-300">{banner}</p>
-              <p className="text-xs text-red-200/80">Room 204 · Bed 2 · Alarm logged to SQLite</p>
+              <p className="text-xs text-red-200/80">Room 204 · Bed 2 · Simulation only</p>
             </div>
           </div>
         )}
@@ -195,6 +195,7 @@ export default function App() {
           <h1 className="font-bold text-white">Smart Hospital</h1>
           <p className="text-xs text-slate-500">AI Patient Monitoring</p>
         </div>
+       <span className="rounded border border-amber-400 px-2 py-1 text-xs font-bold text-amber-300">DEMO · بيانات محاكاة</span>
         {status.map(([Icon, k, v]) => (
           <div key={k} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5">
             <span className="relative flex h-2.5 w-2.5">

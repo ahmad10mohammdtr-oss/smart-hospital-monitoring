@@ -34,6 +34,7 @@ async function request(path, { method = "GET", body, token } = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers,
+    signal: AbortSignal.timeout(8000), 
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
@@ -87,6 +88,7 @@ export async function fetchSnapshotBlobUrl(snapshotUrl, token) {
 
   const response = await fetch(`${API_BASE_URL}${snapshotUrl}`, {
     headers: { Authorization: `Bearer ${activeToken}` },
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) return null;

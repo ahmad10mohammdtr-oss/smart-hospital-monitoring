@@ -55,17 +55,26 @@ def main():
         return
 
     fps, prev_time, last_vitals_log = 0.0, 0.0, 0.0
+    mask, fall_until = 0, 0.0
     print("النظام يعمل: اسحب بالماوس لرسم المنطقة، 's' تثبيت/تعديل، 'c' مسح، 'q' خروج.")
-
+    start, sensor_lost = time.time(), False
     try:
         while True:
-            ok, frame = cap.read()
+            ok, frame = cap.read() if cap else (False, None)
             if not ok:
-                print("[Camera] فشل في قراءة الإطار.")
-                break
+                print("[Camera] انقطاع، إعادة المحاولة...")
+                if cap:
+                    cap.release()
+                arduino.set_alarms(mask)
+                time.sleep(1)
+                cap = open_camera(config.CAMERA_INDEX)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+
+                continue
             frame = cv2.flip(frame, 1)
             roi.set_frame_size(frame.shape[1], frame.shape[0])
-
+            roi.reload_if_changed()
             now = time.time()
             if prev_time > 0:
                 fps = 0.9 * fps + 0.1 * (1.0 / max(now - prev_time, 1e-6))  # تنعيم أسّي
@@ -79,7 +88,12 @@ def main():
                     alerts.trigger_fever(new_temp)
             temp = arduino.temperature
             temp_text = f"{temp:.1f}C" if temp is not None else "--"
-
+            lost = temp is None and now - start > 15
+            if lost and not sensor_lost:
+                alerts.trigger_sensor_lost()
+            sensor_lost = lost
+            if temp_monitor.fever and temp is not None:
+                alerts.trigger_fever(temp)
             # 2) الرؤية. أثناء سحب الماوس نوقف الاستدلال لتصبح الواجهة سلسة.
             patients = []
             if roi.drawing:
@@ -93,13 +107,19 @@ def main():
 
             # 4) التنبيهات (بعد الرسم لتظهر المنطقة والمربعات في اللقطة)
             for p in patients:
-                if p["fall_confirmed"]:
+                if p["state"] == "CONFIRMED":
+                    fall_until = now + 10
                     alerts.trigger_fall(p["track_id"], annotated)
+            mask = (now < fall_until) + 2 * temp_monitor.fever + 4 * (now < alerts.sos_until)
+            arduino.set_alarms(mask)
 
             # 5) تسجيل المؤشرات الحيوية دورياً (وليس كل إطار)
             if now - last_vitals_log >= config.VITALS_LOG_INTERVAL_SEC:
+                if temp is not None:
+                    db.log_vital(None, temp, None, config.BED_ID)
+
                 for p in patients:
-                    db.log_vital(p["track_id"], temp, p["posture"])
+                    db.log_vital(p["track_id"], None, p["posture"], config.BED_ID)
                 last_vitals_log = now
 
             # 6) لوحة المعلومات
@@ -125,7 +145,8 @@ def main():
         # إغلاق آمن حتى لو حدث خطأ
         voice.stop()
         arduino.close()
-        cap.release()
+        if cap:
+            cap.release()
         db.close()
         cv2.destroyAllWindows()
 

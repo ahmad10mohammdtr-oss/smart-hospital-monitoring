@@ -71,11 +71,16 @@ export default function HospitalApiPanel() {
     setStatus("locked");
   }
 
-  async function handlePreviewSnapshot(alertItem) {
+   async function handlePreviewSnapshot(alertItem) {
     if (!alertItem.snapshot_url) return;
-    if (snapshotUrl) URL.revokeObjectURL(snapshotUrl);
-    const blobUrl = await fetchSnapshotBlobUrl(alertItem.snapshot_url);
-    setSnapshotUrl(blobUrl);
+    setError("");
+    try {
+      const blobUrl = await fetchSnapshotBlobUrl(alertItem.snapshot_url);
+      if (!blobUrl) throw new Error("NOT_FOUND");
+      setSnapshotUrl(blobUrl);
+    } catch {
+      setError("تعذر تحميل اللقطة.");
+    }
   }
 
   return (
@@ -142,9 +147,12 @@ export default function HospitalApiPanel() {
           <div>
             <h3 className="font-semibold mb-2">آخر القياسات ({vitals.length})</h3>
             <ul className="text-sm space-y-1">
-              {vitals.slice(0, 6).map((v) => (
+                        {vitals.slice(0, 6).map((v) => (
                 <li key={v.id}>
-                  #{v.track_id}: {v.temperature}°C — {v.posture}
+                  {v.track_id != null ? `#${v.track_id}` : `سرير ${v.bed_id ?? "—"}`}:{" "}
+                  {[v.temperature != null && `${v.temperature.toFixed(1)}°C`, v.posture]
+                    .filter(Boolean)
+                    .join(" — ")}
                 </li>
               ))}
             </ul>

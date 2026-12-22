@@ -26,26 +26,24 @@ class VisionAnalyzer:
         self.model = YOLO(model_path)
         self.detector = FallDetector()
 
-    @staticmethod
-    def _blur_face(img, kp_xy, kp_conf, box):
-        """تمويه الوجه للخصوصية. نصف قطر المنطقة نسبي لحجم الشخص (12%) لا ثابت بالبكسل."""
-        try:
-            if kp_conf is not None and kp_conf[0] < config.POSE_CONF_MIN:
-                return
-            hx, hy = int(kp_xy[0][0]), int(kp_xy[0][1])
-            if hx <= 0 or hy <= 0:
-                return
+        @staticmethod
+        def _blur_face(img, kp_xy, kp_conf, box):
             x1, y1, x2, y2 = box
             half = int(max(24, 0.12 * max(x2 - x1, y2 - y1)))
-            h_img, w_img = img.shape[:2]
-            bx1, by1 = max(0, hx - half), max(0, hy - half)
-            bx2, by2 = min(w_img, hx + half), min(h_img, hy + half)
-            if bx2 - bx1 < 4 or by2 - by1 < 4:
-                return
-            k = (half // 2) * 2 + 1  # نواة غاوس يجب أن تكون فردية
-            img[by1:by2, bx1:bx2] = cv2.GaussianBlur(img[by1:by2, bx1:bx2], (k, k), 0)
-        except Exception as e:
-            print(f"[Vision] خطأ في تمويه الوجه: {e}")
+            if (kp_xy is not None and kp_xy[0][0] > 0 and kp_xy[0][1] > 0
+                    and (kp_conf is None or kp_conf[0] >= config.POSE_CONF_MIN)):
+                hx, hy = kp_xy[0]
+                x1, y1, x2, y2 = hx - half, hy - half, hx + half, hy + half
+            elif y2 - y1 > x2 - x1:
+               y2 = y1 + 0.3 * (y2 - y1)
+            h, w = img.shape[:2]
+            x1, y1 = max(0, int(x1)), max(0, int(y1))
+            x2, y2 = min(w, int(x2)), min(h, int(y2))
+            if x2 - x1 < 4 or y2 - y1 < 4:
+              return
+            k = (half // 2) * 2 + 1
+            img[y1:y2, x1:x2] = cv2.GaussianBlur(img[y1:y2, x1:x2], (k, k), 0)
+        
 
     def process_frame(self, frame, monitoring_box, temp_text="--"):
         """
@@ -60,6 +58,9 @@ class VisionAnalyzer:
             annotated = result.plot(boxes=False)
 
             if result.boxes is None or result.boxes.id is None or result.keypoints is None:
+                if result.boxes is not None:
+                    for b in result.boxes.xyxy.cpu().numpy():
+                        self._blur_face(annotated, None, None, tuple(map(float, b)))
                 self.detector.prune(now)
                 return annotated, patients
 
@@ -79,18 +80,11 @@ class VisionAnalyzer:
                 self._blur_face(annotated, kp_xy, kp_conf, (x1, y1, x2, y2))
 
                 # الفلترة المكانية: مركز المستطيل داخل المنطقة؟
-                if monitoring_box is not None and not ROIManager.contains(
-                        monitoring_box, (x1 + x2) / 2, (y1 + y2) / 2):
-                    cv2.rectangle(annotated, (int(x1), int(y1)), (int(x2), int(y2)),
-                                  IGNORED_COLOR, 2)
-                    cv2.putText(annotated, "Ignored", (int(x1), max(int(y1) - 10, 15)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, IGNORED_COLOR, 1)
-                    continue
 
-                res = self.detector.update(track_id, (x1, y1, x2, y2), kp_xy, kp_conf, now)
+                res = self.detector.update(track_id, (x1, y1, x2, y2), kp_xy, kp_conf, now, set(track_ids))
                 color = POSTURE_COLORS.get(res.posture, (255, 255, 255))
                 cv2.rectangle(annotated, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
-                label = f"ID:{track_id} | {res.posture} | {temp_text}"
+                label = f"ID:{track_id} | {res.posture}"
                 text_y = int(y1) - 10 if y1 > 25 else int(y1) + 20
                 cv2.putText(annotated, label, (int(x1), text_y),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)

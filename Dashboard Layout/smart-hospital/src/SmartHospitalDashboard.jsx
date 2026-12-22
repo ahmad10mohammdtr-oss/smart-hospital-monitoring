@@ -72,7 +72,7 @@ export default function SmartHospitalDashboard() {
       scaleY: () => 0.4 + Math.random() * 1.6, duration: 0.25,
       repeat: -1, yoyo: true, stagger: { each: 0.05, repeat: -1, yoyo: true }, ease: "none",
     });
-  }, { scope: root, dependencies: [emergency] });
+  }, { scope: root, dependencies: [emergency], revertOnUpdate: true });
 
   // 3) إشعار ارتدادي
   useGSAP(() => {

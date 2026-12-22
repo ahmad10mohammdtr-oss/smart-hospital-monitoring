@@ -1,3 +1,9 @@
+vosk-model*
+Fall_Snapshots/
+*.db
+*.db-wal
+*.db-shm
+.env
 
 .env
 .env.*

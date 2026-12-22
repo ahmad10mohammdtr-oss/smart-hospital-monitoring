@@ -26,6 +26,7 @@ class DatabaseManager:
         try:
             self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10)
             self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL")
             self._create_tables()
             print(f"[DB] تم تهيئة قاعدة البيانات: {self.db_path}")
         except sqlite3.Error as e:
@@ -58,6 +59,11 @@ class DatabaseManager:
                 "CREATE INDEX IF NOT EXISTS idx_vitals_ts ON Vitals_Log(timestamp)")
             self.conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_alerts_ts ON Alerts(timestamp)")
+            
+            for table in ("Vitals_Log", "Alerts"):
+                cols = [r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")]
+                if "bed_id" not in cols:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN bed_id TEXT")  
 
     def _write(self, sql, params=()):
         if self.conn is None:
@@ -90,22 +96,23 @@ class DatabaseManager:
             "INSERT OR IGNORE INTO Patients (track_id, patient_name) VALUES (?, ?)",
             (track_id, f"Patient {track_id}"))
 
-    def log_vital(self, track_id, temperature, posture):
+    def log_vital(self, track_id, temperature, posture, bed_id=config.BED_ID):
         try:
             temp = float(temperature) if temperature is not None else None
         except (TypeError, ValueError):
-            temp = None  # قيمة غير رقمية تُخزَّن NULL بدل نص يفسد الجدول
-        self.ensure_patient(track_id)
+            temp = None
+        if track_id is not None:
+            self.ensure_patient(track_id)
         return self._write(
-            "INSERT INTO Vitals_Log (track_id, temperature, posture, timestamp) "
-            "VALUES (?, ?, ?, ?)",
-            (track_id, temp, posture, self._now()))
+            "INSERT INTO Vitals_Log (track_id, temperature, posture, timestamp, bed_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (track_id, temp, posture, self._now(), bed_id))
 
-    def log_alert(self, track_id, alert_type, snapshot_path=None):
+    def log_alert(self, track_id, alert_type, snapshot_path=None, bed_id=config.BED_ID):
         return self._write(
-            "INSERT INTO Alerts (track_id, alert_type, snapshot_path, timestamp) "
-            "VALUES (?, ?, ?, ?)",
-            (track_id, alert_type, snapshot_path, self._now()))
+            "INSERT INTO Alerts (track_id, alert_type, snapshot_path, timestamp, bed_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (track_id, alert_type, snapshot_path, self._now(), bed_id))
 
     # ------------------------------------------------------------------
     # القراءة (لم تكن موجودة إطلاقاً في النسخة السابقة)

@@ -41,6 +41,7 @@ class ArduinoBridge:
         self._last_connect_attempt = 0.0
         self._ready_at = 0.0
         self._flush_pending = False
+        self._last_tx = 0.0
         self._connect()
 
     # ------------------------------------------------------------------
@@ -48,7 +49,7 @@ class ArduinoBridge:
         self._last_connect_attempt = time.time()
         try:
             # timeout=0 => قراءة غير حاجبة إطلاقاً، فلا تتجمد الكاميرا أبداً
-            self.arduino = serial.Serial(self.port, self.baudrate, timeout=0)
+            self.arduino = serial.Serial(self.port, self.baudrate, timeout=0, write_timeout=0.1)
             # فتح المنفذ يعيد تشغيل لوحة Uno (إشارة DTR) وتحتاج ~2 ثانية للإقلاع.
             # ننتظر بدون sleep حتى لا نجمّد الفيديو.
             self._ready_at = time.time() + 2.0
@@ -142,6 +143,15 @@ class ArduinoBridge:
         if self.arduino is None:
             return "Not Found"
         return "Connected" if self.temperature is not None else "No Data"
-
+    
+    def set_alarms(self, mask):
+        now = time.time()
+        if self.arduino is None or now < self._ready_at or now - self._last_tx < 0.5:
+            return
+        try:
+            self.arduino.write(str(mask).encode())
+            self._last_tx = now
+        except (serial.SerialException, OSError):
+            self._drop_port() 
     def close(self):
         self._drop_port()

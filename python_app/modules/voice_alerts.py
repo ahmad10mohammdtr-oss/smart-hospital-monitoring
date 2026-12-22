@@ -11,7 +11,9 @@ voice_alerts.py - الاستماع لنداءات الاستغاثة في خيط
 import threading
 import time
 
-import speech_recognition as sr
+import json, queue
+import sounddevice as sd
+from vosk import Model, KaldiRecognizer
 
 import config
 
@@ -26,8 +28,8 @@ def _normalize(text):
 class VoiceAlertSystem:
     def __init__(self, alerts):
         self.alerts = alerts
-        self.recognizer = sr.Recognizer()
-        words = ["مساعدة", "طوارئ", "انقاذ", "دكتور", "طبيب", "ألحقوني", "help", "emergency"]
+        words = ["مساعدة", "ساعدوني", "طوارئ", "النجدة", "انقذوني", "ألحقوني", "أريد طبيب"]
+        
         self.emergency_words = [_normalize(w) for w in words]
         self.is_running = True
         threading.Thread(target=self.listen_for_help, daemon=True).start()
@@ -37,33 +39,20 @@ class VoiceAlertSystem:
 
     def listen_for_help(self):
         try:
-            microphone = sr.Microphone()
-        except (OSError, AttributeError) as e:
-            print(f"[نظام الصوت] لا يوجد ميكروفون صالح، تم تعطيل الاستماع: {e}")
-            return
-
-        with microphone as source:
-            print("[نظام الصوت] جاري معايرة الضوضاء المحيطة...")
-            try:
-                self.recognizer.adjust_for_ambient_noise(source, duration=2)
-            except Exception as e:
-                print(f"[نظام الصوت] فشلت المعايرة: {e}")
-                return
-            print("[نظام الصوت] جاهز ويستمع لنداءات الاستغاثة...")
-
-            while self.is_running:
-                try:
-                    audio = self.recognizer.listen(source, timeout=1, phrase_time_limit=4)
-                    text = _normalize(
-                        self.recognizer.recognize_google(audio, language=config.VOICE_LANGUAGE))
-                    if any(word in text for word in self.emergency_words):
-                        print(f"[تنبيه حرج] نداء استغاثة صوتي: {text}")
-                        self.alerts.trigger_voice(text)
-                except (sr.WaitTimeoutError, sr.UnknownValueError):
-                    continue
-                except sr.RequestError as e:
-                    print(f"[نظام الصوت] فقدان الاتصال بالإنترنت، إعادة المحاولة... ({e})")
-                    time.sleep(5)
-                except Exception as e:
-                    print(f"[نظام الصوت] خطأ غير متوقع: {e}")
-                    time.sleep(2)
+            rec = KaldiRecognizer(Model(str(config.VOSK_MODEL_PATH)), 16000)
+            q = queue.Queue()
+            with sd.RawInputStream(samplerate=16000, blocksize=4000, dtype="int16", channels=1,
+                                   callback=lambda d, *_: q.put(bytes(d))):
+                print("[نظام الصوت] جاهز ويستمع...")
+                while self.is_running:
+                    try:
+                        data = q.get(timeout=1)
+                    except queue.Empty:
+                        continue
+                    if rec.AcceptWaveform(data):
+                        text = _normalize(json.loads(rec.Result())["text"])
+                        if any(f" {word} " in f" {text} " for word in self.emergency_words):
+                            print(f"[تنبيه حرج] نداء استغاثة صوتي: {text}")
+                            self.alerts.trigger_voice(text)
+        except Exception as e:
+            print(f"[نظام الصوت] تعطل الاستماع: {e}")

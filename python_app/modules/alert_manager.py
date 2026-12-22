@@ -32,6 +32,7 @@ class TemperatureMonitor:
     def __init__(self):
         self.fever = False
         self._count = 0
+        self.sos_until = 0.0
 
     def update(self, temp_c):
         """تُستدعى فقط عند وصول قراءة جديدة. تعيد 'FEVER_ON' أو 'FEVER_OFF' أو None."""
@@ -52,7 +53,8 @@ class TemperatureMonitor:
 class AlertManager:
     def __init__(self, db):
         self.db = db
-        self._last_alert = {}  # (النوع, المعرّف) -> وقت آخر تنبيه
+        self._last_alert = {}
+        self.sos_until = 0.0  # (النوع, المعرّف) -> وقت آخر تنبيه
         try:
             config.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
         except OSError as e:
@@ -108,6 +110,11 @@ class AlertManager:
         threading.Thread(target=self._snapshot_and_log,
                          args=(track_id, frame.copy()), daemon=True).start()
         return True
+    
+    def trigger_sensor_lost(self):
+        print("[تنبيه] انقطاع حساس الحرارة!")
+        self._beep_async(700, 500, 2)
+        self.db.log_alert(None, "SENSOR_LOST", None)
 
     def trigger_fever(self, temp_c):
         if not self._cooldown_ok(("fever", 0), config.FEVER_ALERT_COOLDOWN_SEC):
@@ -121,6 +128,7 @@ class AlertManager:
         if not self._cooldown_ok(("voice", 0), config.VOICE_ALERT_COOLDOWN_SEC):
             return False
         # track_id = 0 يعني تنبيه صوتي للغرفة وليس مريضاً متتبَّعاً بالكاميرا
+        self.sos_until = time.time() + 10
         self.db.log_alert(0, f"VOICE SOS ({text})", None)
         self._beep_async(1500, 1000, 1)
         return True

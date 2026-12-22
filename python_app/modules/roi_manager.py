@@ -41,7 +41,8 @@ class ROIManager:
         self.is_locked = False
         self._start = None       # مسودة السحب (بكسل)
         self._end = None
-        self._roi_norm = None    # المنطقة المعتمدة (x1,y1,x2,y2) مُطبَّعة 0..1
+        self._roi_norm = None  # المنطقة المعتمدة (x1,y1,x2,y2) 1..مُطبَّعة 0..
+        self._mtime = 0.0   # المنطقة المعتمدة (x1,y1,x2,y2) مُطبَّعة 0..1
         self._load()
         cv2.setMouseCallback(self.window_name, self._mouse_event)
 
@@ -134,6 +135,15 @@ class ROIManager:
     # ------------------------------------------------------------------
     # القفل والحفظ والتحميل
     # ------------------------------------------------------------------
+    def reload_if_changed(self):
+        try:
+            mtime = self.roi_file.stat().st_mtime
+        except OSError:
+            return
+        if mtime != self._mtime and not self.drawing:
+            self._mtime = mtime
+            self._load()
+            
     def toggle_lock(self):
         if self.is_locked:
             self.is_locked = False

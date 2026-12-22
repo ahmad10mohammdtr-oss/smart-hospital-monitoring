@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
-
+from contextlib import closing
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "patient_monitor.db"
 ROI_PATH = BASE_DIR / "roi_config.json"
@@ -34,7 +34,8 @@ RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "120"))
 
 if not READ_TOKEN or not ADMIN_TOKEN:
     raise RuntimeError("Missing API_READ_TOKEN or API_ADMIN_TOKEN in environment variables.")
-
+if READ_TOKEN == ADMIN_TOKEN:
+    raise RuntimeError("Tokens must be different.")
 
 class Utf8JSONResponse(JSONResponse):
     media_type = "application/json; charset=utf-8"
@@ -97,8 +98,8 @@ def _extract_bearer_token(authorization: str | None) -> str:
 
 def require_reader(authorization: str | None = Header(default=None)) -> str:
     token = _extract_bearer_token(authorization)
-    valid_read = hmac.compare_digest(token, READ_TOKEN)
-    valid_admin = hmac.compare_digest(token, ADMIN_TOKEN)
+    valid_read = hmac.compare_digest(token.encode(), READ_TOKEN.encode())
+    valid_admin = hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode())
     if not (valid_read or valid_admin):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     return "admin" if valid_admin else "reader"
@@ -106,7 +107,7 @@ def require_reader(authorization: str | None = Header(default=None)) -> str:
 
 def require_admin(authorization: str | None = Header(default=None)) -> str:
     token = _extract_bearer_token(authorization)
-    if not hmac.compare_digest(token, ADMIN_TOKEN):
+    if not hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required")
     return "admin"
 
@@ -137,21 +138,21 @@ def ensure_audit_table(conn: sqlite3.Connection) -> None:
 
 
 class RoiConfig(BaseModel):
-    x1: int = Field(ge=0, le=10000)
-    y1: int = Field(ge=0, le=10000)
-    x2: int = Field(ge=0, le=10000)
-    y2: int = Field(ge=0, le=10000)
+    x1: float = Field(ge=0, le=1)
+    y1: float = Field(ge=0, le=1)
+    x2: float = Field(ge=0, le=1)
+    y2: float = Field(ge=0, le=1)
 
     @field_validator("x2")
     @classmethod
-    def check_x_order(cls, v: int, info):
+    def check_x_order(cls, v: float, info):
         if "x1" in info.data and v <= info.data["x1"]:
             raise ValueError("x2 must be greater than x1")
         return v
 
     @field_validator("y2")
     @classmethod
-    def check_y_order(cls, v: int, info):
+    def check_y_order(cls, v: float, info):
         if "y1" in info.data and v <= info.data["y1"]:
             raise ValueError("y2 must be greater than y1")
         return v
@@ -159,7 +160,7 @@ class RoiConfig(BaseModel):
 
 @app.get("/api/patients", dependencies=[Depends(require_reader)])
 def list_patients() -> list[dict[str, Any]]:
-    with get_db_connection() as conn:
+    with closing(get_db_connection()) as conn:
         rows = conn.execute(
             "SELECT track_id, patient_name FROM Patients ORDER BY track_id ASC"
         ).fetchall()
@@ -171,12 +172,12 @@ def list_vitals(
     track_id: int | None = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=500),
 ) -> list[dict[str, Any]]:
-    with get_db_connection() as conn:
+    with closing(get_db_connection()) as conn:
         if track_id is not None:
             rows = conn.execute(
                 """
-                SELECT id, track_id, temperature, posture, timestamp
-                FROM Vitals_Log
+                SELECT id, track_id, temperature, posture, timestamp,
+                bed_id FROM Vitals_Log
                 WHERE track_id = ?
                 ORDER BY id DESC
                 LIMIT ?
@@ -186,8 +187,8 @@ def list_vitals(
         else:
             rows = conn.execute(
                 """
-                SELECT id, track_id, temperature, posture, timestamp
-                FROM Vitals_Log
+                SELECT id, track_id, temperature, posture, timestamp,
+                bed_id FROM Vitals_Log
                 ORDER BY id DESC
                 LIMIT ?
                 """,
@@ -201,12 +202,12 @@ def list_alerts(
     track_id: int | None = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=500),
 ) -> list[dict[str, Any]]:
-    with get_db_connection() as conn:
+    with closing(get_db_connection()) as conn:
         if track_id is not None:
             rows = conn.execute(
                 """
-                SELECT id, track_id, alert_type, snapshot_path, timestamp
-                FROM Alerts
+                SELECT id, track_id, alert_type, snapshot_path, timestamp,
+                bed_id FROM Alerts
                 WHERE track_id = ?
                 ORDER BY id DESC
                 LIMIT ?
@@ -216,8 +217,8 @@ def list_alerts(
         else:
             rows = conn.execute(
                 """
-                SELECT id, track_id, alert_type, snapshot_path, timestamp
-                FROM Alerts
+                SELECT id, track_id, alert_type, snapshot_path, timestamp,
+                bed_id FROM Alerts
                 ORDER BY id DESC
                 LIMIT ?
                 """,
@@ -232,22 +233,31 @@ def list_alerts(
         results.append(item)
     return results
 
+def log_access(role: str, target: str, request: Request) -> None:
+    ip = request.client.host if request.client else "unknown"
+    with closing(get_db_connection()) as conn:
+        ensure_audit_table(conn)
+        conn.execute(
+            "INSERT INTO Audit_Log (actor_role, action, target, details, client_ip) "
+            "VALUES (?, 'VIEW', ?, '', ?)", (role, target, ip))
+        conn.commit()
 
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
 
 
-@app.get("/api/snapshots/{filename}", dependencies=[Depends(require_reader)])
-def get_snapshot(filename: str):
+@app.get("/api/snapshots/{filename}")
+def get_snapshot(filename: str, request: Request, role: str = Depends(require_reader)):
     if not _SAFE_FILENAME_RE.match(filename):
         raise HTTPException(status_code=400, detail="Invalid filename")
     target = (SNAPSHOTS_DIR / filename).resolve()
     if not target.is_relative_to(SNAPSHOTS_DIR) or not target.is_file():
         raise HTTPException(status_code=404, detail="Snapshot not found")
+    log_access(role, filename, request)
     return FileResponse(target, media_type="image/jpeg")
 
 
 @app.get("/api/roi", dependencies=[Depends(require_reader)])
-def get_roi() -> dict[str, int]:
+def get_roi() -> dict[str, float]:
     if not ROI_PATH.is_file():
         raise HTTPException(status_code=404, detail="ROI config not found")
     data = json.loads(ROI_PATH.read_text(encoding="utf-8"))
