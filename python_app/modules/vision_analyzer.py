@@ -26,23 +26,27 @@ class VisionAnalyzer:
         self.model = YOLO(model_path)
         self.detector = FallDetector()
 
-        @staticmethod
-        def _blur_face(img, kp_xy, kp_conf, box):
-            x1, y1, x2, y2 = box
-            half = int(max(24, 0.12 * max(x2 - x1, y2 - y1)))
-            if (kp_xy is not None and kp_xy[0][0] > 0 and kp_xy[0][1] > 0
-                    and (kp_conf is None or kp_conf[0] >= config.POSE_CONF_MIN)):
-                hx, hy = kp_xy[0]
-                x1, y1, x2, y2 = hx - half, hy - half, hx + half, hy + half
-            elif y2 - y1 > x2 - x1:
-               y2 = y1 + 0.3 * (y2 - y1)
-            h, w = img.shape[:2]
-            x1, y1 = max(0, int(x1)), max(0, int(y1))
-            x2, y2 = min(w, int(x2)), min(h, int(y2))
-            if x2 - x1 < 4 or y2 - y1 < 4:
-              return
-            k = (half // 2) * 2 + 1
-            img[y1:y2, x1:x2] = cv2.GaussianBlur(img[y1:y2, x1:x2], (k, k), 0)
+    @staticmethod
+    def _blur_face(img, kp_xy, kp_conf, box):
+        x1, y1, x2, y2 = box
+        half = int(max(24, 0.12 * max(x2 - x1, y2 - y1)))
+        if (
+            kp_xy is not None
+            and kp_xy[0][0] > 0
+            and kp_xy[0][1] > 0
+            and (kp_conf is None or kp_conf[0] >= config.POSE_CONF_MIN)
+        ):
+            hx, hy = kp_xy[0]
+            x1, y1, x2, y2 = hx - half, hy - half, hx + half, hy + half
+        elif y2 - y1 > x2 - x1:
+            y2 = y1 + 0.3 * (y2 - y1)
+        h, w = img.shape[:2]
+        x1, y1 = max(0, int(x1)), max(0, int(y1))
+        x2, y2 = min(w, int(x2)), min(h, int(y2))
+        if x2 - x1 < 4 or y2 - y1 < 4:
+            return
+        k = max(3, (half // 2) * 2 + 1)
+        img[y1:y2, x1:x2] = cv2.GaussianBlur(img[y1:y2, x1:x2], (k, k), 0)
         
 
     def process_frame(self, frame, monitoring_box, temp_text="--"):
